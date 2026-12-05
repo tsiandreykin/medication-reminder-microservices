@@ -1,11 +1,14 @@
-
-# Kafka Events
+# События микросервисной системы
 
 ## 1. Общий формат события
 
-Все бизнес-события системы передаются через Apache Kafka в едином формате.
+Для асинхронного взаимодействия микросервисов используется собственный HTTP mock broker с хранением сообщений в оперативной памяти (in-memory).
 
-Каждое событие содержит метаданные и полезную нагрузку `payload`.
+События передаются через именованные топики. Брокер обеспечивает приём сообщений, их получение подписчиками и подтверждение обработки.
+
+Каждое событие имеет единый формат, состоящий из метаданных и полезной нагрузки `payload`.
+
+### 1.1. Структура события
 
 ```json
 {
@@ -13,490 +16,474 @@
   "correlationId": "7a9d2e1f-4b6c-4d8a-9f3e-2c1b5a6d7e80",
   "eventType": "PrescriptionCreated",
   "schemaVersion": 1,
-  "occurredAt": "2026-11-24T10:30:00Z",
-  "payload": {}
+  "occurredAt": "2026-12-05T10:30:00Z",
+  "payload": {
+    "prescriptionId": 301,
+    "patientId": 101,
+    "doctorId": 1,
+    "medicineId": 15,
+    "dosage": "1 капсула",
+    "frequency": "2 раза в день",
+    "startDate": "2026-12-05",
+    "endDate": "2026-12-10",
+    "instructions": "Принимать после еды",
+    "status": "active"
+  }
 }
 ```
 
-### Метаданные
+### 1.2. Метаданные события
 
-| Поле | Тип | Назначение |
+| Поле | Тип | Описание |
 |---|---|---|
 | `eventId` | UUID | Уникальный идентификатор события |
 | `correlationId` | UUID | Идентификатор бизнес-сценария, связывающий связанные события |
 | `eventType` | string | Название события |
 | `schemaVersion` | integer | Версия структуры события |
-| `occurredAt` | date-time | Время возникновения события |
-| `payload` | object | Данные события |
+| `occurredAt` | date-time | Дата и время возникновения события |
+| `payload` | object | Полезная нагрузка события |
 
-`eventId` используется для обнаружения повторной доставки. `correlationId` связывает события, относящиеся к одному бизнес-сценарию. `schemaVersion` позволяет изменять структуру событий с сохранением совместимости между версиями.
+`eventId` используется для идентификации события и предотвращения повторной обработки.
 
-## 2. Kafka Topics
+`correlationId` позволяет связать события, относящиеся к одному бизнес-сценарию, в том числе при выполнении распределённых операций и компенсации Saga.
 
-Для обмена событиями используются следующие топики:
+`schemaVersion` позволяет определять версию структуры события.
 
-| Topic | Издатель | Основные подписчики |
+## 2. Топики событий
+
+Для обмена сообщениями используются следующие логические топики:
+
+| Topic | Издатель | Реализованные подписчики |
 |---|---|---|
-| `patient.events` | `patient-service` | `report-service` |
-| `medicine.events` | `medicine-service` | На текущем этапе подписчики не определены |
-| `prescription.events` | `prescription-service` | `schedule-service`, `report-service` |
-| `schedule.events` | `schedule-service` | `notification-service`, `report-service` |
-| `notification.events` | `notification-service` | На текущем этапе подписчики не определены |
+| `patient.events` | `patient-service` | Нет |
+| `medicine.events` | `medicine-service` | Нет |
+| `prescription.events` | `prescription-service` | `schedule-service` |
+| `schedule.events` | `schedule-service` | Нет |
+| `notification.events` | `notification-service` | Сервис не реализован |
 
-Ключ сообщения Kafka выбирается по идентификатору основной сущности события. Это позволяет сохранять порядок сообщений, относящихся к одной сущности, в пределах раздела топика.
+Топики используются для логического разделения событий по бизнес-контекстам.
 
-## 3. События patient-service
+В текущей реализации применяется собственный HTTP mock broker. Он не является Apache Kafka и не использует Kafka-партиции, consumer groups или механизм репликации сообщений.
 
-### PatientRegistered
+Брокер хранит сообщения в оперативной памяти. После перезапуска контейнера история сообщений не сохраняется.
 
-**Назначение:** пациент зарегистрирован в системе.
+## 3. События пациента и врача
 
-- Topic: `patient.events`
-- Publisher: `patient-service`
-- Subscribers: `report-service`
+### 3.1. PatientRegistered
 
-Payload:
+**Издатель:** `patient-service`.
 
-```json
-{
-  "patientId": 101,
-  "fullName": "Иванов Иван Иванович",
-  "doctorId": 15
-}
-```
+**Топик:** `patient.events`.
 
-Kafka key: `patientId`.
+Событие возникает при регистрации нового пациента.
 
-### PatientUpdated
-
-**Назначение:** сведения о пациенте изменены.
-
-- Topic: `patient.events`
-- Publisher: `patient-service`
-- Subscribers: `report-service`
-
-Payload:
+Пример полезной нагрузки:
 
 ```json
 {
   "patientId": 101,
   "fullName": "Иванов Иван Иванович",
-  "doctorId": 15
+  "doctorId": 1
 }
 ```
 
-Kafka key: `patientId`.
+### 3.2. PatientUpdated
 
-### DoctorRegistered
+**Издатель:** `patient-service`.
 
-**Назначение:** врач зарегистрирован в системе.
+**Топик:** `patient.events`.
 
-- Topic: `patient.events`
-- Publisher: `patient-service`
-- Subscribers: на текущем этапе не определены.
+Событие возникает при изменении информации о пациенте.
 
-Payload:
+Пример полезной нагрузки:
 
 ```json
 {
-  "doctorId": 15
+  "patientId": 101,
+  "fullName": "Иванов Иван Иванович",
+  "doctorId": 1
 }
 ```
 
-Kafka key: `doctorId`.
+### 3.3. DoctorRegistered
 
-## 4. События medicine-service
+**Предполагаемый издатель:** `patient-service`.
 
-### MedicineCreated
+Событие описано в проектном контракте, но в текущей реализации не используется.
 
-**Назначение:** новый препарат добавлен в справочник.
-
-- Topic: `medicine.events`
-- Publisher: `medicine-service`
-- Subscribers: на текущем этапе не определены.
-
-Payload:
+Пример полезной нагрузки:
 
 ```json
 {
-  "medicineId": 201,
-  "name": "Препарат А",
-  "manufacturer": "ФармТек",
-  "description": "Описание препарата",
-  "dosageForm": "tablets",
-  "activeSubstance": "Вещество А",
+  "doctorId": 1
+}
+```
+
+## 4. События лекарств
+
+**Издатель:** `medicine-service`.
+
+**Топик:** `medicine.events`.
+
+### 4.1. MedicineCreated
+
+Событие возникает при создании нового лекарства.
+
+Пример полезной нагрузки:
+
+```json
+{
+  "medicineId": 15,
+  "name": "Парацетамол",
+  "manufacturer": "Фармацевтическая компания",
+  "description": "Лекарственный препарат",
+  "dosageForm": "Таблетки",
+  "activeSubstance": "Парацетамол",
   "isActive": true
 }
 ```
 
-Kafka key: `medicineId`.
+### 4.2. MedicineUpdated
 
-### MedicineUpdated
+Событие возникает при изменении информации о лекарстве.
 
-**Назначение:** сведения о препарате изменены.
-
-- Topic: `medicine.events`
-- Publisher: `medicine-service`
-- Subscribers: на текущем этапе не определены.
-
-Payload:
+Пример полезной нагрузки:
 
 ```json
 {
-  "medicineId": 201,
-  "name": "Препарат А",
-  "manufacturer": "ФармТек",
+  "medicineId": 15,
+  "name": "Парацетамол",
+  "manufacturer": "Фармацевтическая компания",
   "description": "Обновлённое описание",
-  "dosageForm": "tablets",
-  "activeSubstance": "Вещество А",
+  "dosageForm": "Таблетки",
+  "activeSubstance": "Парацетамол",
   "isActive": true
 }
 ```
 
-Kafka key: `medicineId`.
+### 4.3. MedicineDeactivated
 
-### MedicineDeactivated
+Событие возникает при деактивации лекарства.
 
-**Назначение:** препарат помечен как неактивный.
-
-- Topic: `medicine.events`
-- Publisher: `medicine-service`
-- Subscribers: на текущем этапе не определены.
-
-Payload:
+Пример полезной нагрузки:
 
 ```json
 {
-  "medicineId": 201
+  "medicineId": 15
 }
 ```
 
-Kafka key: `medicineId`.
+В текущей конфигурации для событий лекарств нет реализованных подписчиков.
 
-## 5. События prescription-service
+## 5. События назначения лекарств
 
-### PrescriptionCreated
+**Издатель:** `prescription-service`.
 
-**Назначение:** врач создал новое назначение. Событие используется для формирования расписания.
+**Топик:** `prescription.events`.
 
-- Topic: `prescription.events`
-- Publisher: `prescription-service`
-- Subscribers: `schedule-service`, `report-service`
+**Подписчик:** `schedule-service`.
 
-Payload:
+События данного раздела обеспечивают асинхронную передачу информации о назначениях в сервис расписания приёма лекарств.
+
+### 5.1. PrescriptionCreated
+
+Событие возникает при создании назначения.
+
+Пример полезной нагрузки:
 
 ```json
 {
   "prescriptionId": 301,
   "patientId": 101,
-  "doctorId": 15,
-  "medicineId": 201,
-  "dosage": "1 таблетка",
+  "doctorId": 1,
+  "medicineId": 15,
+  "dosage": "1 капсула",
   "frequency": "2 раза в день",
-  "startDate": "2026-11-24",
-  "endDate": "2026-12-24",
+  "startDate": "2026-12-05",
+  "endDate": "2026-12-10",
   "instructions": "Принимать после еды",
   "status": "active"
 }
 ```
 
-Kafka key: `prescriptionId`.
+` schedule-service` получает событие и формирует расписание приёма лекарства.
 
-### PrescriptionUpdated
+### 5.2. PrescriptionUpdated
 
-**Назначение:** параметры существующего назначения изменены.
+Событие возникает при изменении назначения.
 
-- Topic: `prescription.events`
-- Publisher: `prescription-service`
-- Subscribers: `schedule-service`, `report-service`
-
-Payload:
+Пример полезной нагрузки:
 
 ```json
 {
   "prescriptionId": 301,
   "patientId": 101,
-  "doctorId": 15,
-  "medicineId": 201,
-  "dosage": "1 таблетка",
-  "frequency": "1 раз в день",
-  "startDate": "2026-11-24",
-  "endDate": "2026-12-24",
+  "doctorId": 1,
+  "medicineId": 15,
+  "dosage": "1 капсула",
+  "frequency": "2 раза в день",
+  "startDate": "2026-12-05",
+  "endDate": "2026-12-10",
   "instructions": "Принимать после еды",
   "status": "active"
 }
 ```
 
-Kafka key: `prescriptionId`.
+После получения события `schedule-service` обновляет расписание с учётом уже выполненных приёмов.
 
-### PrescriptionCancelled
+### 5.3. PrescriptionCancelled
 
-**Назначение:** назначение отменено.
+Событие возникает при отмене назначения.
 
-- Topic: `prescription.events`
-- Publisher: `prescription-service`
-- Subscribers: `schedule-service`, `report-service`
-
-Payload:
+Пример полезной нагрузки:
 
 ```json
 {
   "prescriptionId": 301,
   "patientId": 101,
-  "doctorId": 15,
-  "medicineId": 201,
+  "doctorId": 1,
+  "medicineId": 15,
   "status": "cancelled"
 }
 ```
 
-Kafka key: `prescriptionId`.
+После получения события `schedule-service` отменяет соответствующие будущие записи расписания.
 
-## 6. События schedule-service
+## 6. События расписания
 
-### ScheduleGenerated
+**Издатель:** `schedule-service`.
 
-**Назначение:** расписание сформировано на основании назначения.
+**Топик:** `schedule.events`.
 
-- Topic: `schedule.events`
-- Publisher: `schedule-service`
-- Subscribers: `notification-service`, `report-service`
+События данного раздела описывают изменения расписания приёма лекарств.
 
-Payload:
+### 6.1. ScheduleGenerated
+
+Событие возникает при формировании записей расписания.
+
+Пример полезной нагрузки:
 
 ```json
 {
-  "scheduleEntryId": 401,
+  "scheduleEntryId": 501,
   "prescriptionId": 301,
   "patientId": 101,
-  "medicineId": 201,
-  "scheduledAt": "2026-11-24T09:00:00Z",
+  "medicineId": 15,
+  "scheduledAt": "2026-12-05T06:00:00Z",
   "status": "scheduled"
 }
 ```
 
-Kafka key: `scheduleEntryId`.
+### 6.2. ScheduleUpdated
 
-### ScheduleUpdated
+Событие возникает при обновлении записи расписания.
 
-**Назначение:** будущие записи расписания изменены.
-
-- Topic: `schedule.events`
-- Publisher: `schedule-service`
-- Subscribers: `notification-service`
-
-Payload:
+Пример полезной нагрузки:
 
 ```json
 {
-  "scheduleEntryId": 401,
+  "scheduleEntryId": 501,
   "prescriptionId": 301,
   "patientId": 101,
-  "medicineId": 201,
-  "scheduledAt": "2026-11-24T10:00:00Z",
+  "medicineId": 15,
+  "scheduledAt": "2026-12-05T06:00:00Z",
   "status": "scheduled"
 }
 ```
 
-Kafka key: `scheduleEntryId`.
+### 6.3. ScheduleCancelled
 
-### ScheduleCancelled
+Событие возникает при отмене записи расписания.
 
-**Назначение:** будущая запись расписания отменена.
-
-- Topic: `schedule.events`
-- Publisher: `schedule-service`
-- Subscribers: `notification-service`, `report-service` при необходимости актуализации запланированных приёмов.
-
-Payload:
+Пример полезной нагрузки:
 
 ```json
 {
-  "scheduleEntryId": 401,
+  "scheduleEntryId": 501,
   "prescriptionId": 301,
   "patientId": 101,
-  "medicineId": 201,
-  "scheduledAt": "2026-11-24T09:00:00Z",
+  "medicineId": 15,
+  "scheduledAt": "2026-12-05T06:00:00Z",
   "status": "cancelled"
 }
 ```
 
-Kafka key: `scheduleEntryId`.
+### 6.4. MedicationTaken
 
-### MedicationTaken
+Событие возникает при подтверждении приёма лекарства пациентом.
 
-**Назначение:** пациент подтвердил приём лекарства.
-
-- Topic: `schedule.events`
-- Publisher: `schedule-service`
-- Subscribers: `report-service`
-
-Payload:
+Пример полезной нагрузки:
 
 ```json
 {
-  "scheduleEntryId": 401,
+  "scheduleEntryId": 501,
   "prescriptionId": 301,
   "patientId": 101,
-  "medicineId": 201,
-  "scheduledAt": "2026-11-24T09:00:00Z",
-  "takenAt": "2026-11-24T09:05:00Z",
+  "medicineId": 15,
+  "scheduledAt": "2026-12-05T06:00:00Z",
+  "takenAt": "2026-12-05T06:05:00Z",
   "status": "taken"
 }
 ```
 
-Kafka key: `scheduleEntryId`.
+### 6.5. MedicationMissed
 
-### MedicationMissed
+Событие описывает пропущенный приём лекарства.
 
-**Назначение:** запланированный приём признан пропущенным.
-
-- Topic: `schedule.events`
-- Publisher: `schedule-service`
-- Subscribers: `report-service`
-
-Payload:
+Пример полезной нагрузки:
 
 ```json
 {
-  "scheduleEntryId": 401,
+  "scheduleEntryId": 501,
   "prescriptionId": 301,
   "patientId": 101,
-  "medicineId": 201,
-  "scheduledAt": "2026-11-24T09:00:00Z",
+  "medicineId": 15,
+  "scheduledAt": "2026-12-05T06:00:00Z",
   "status": "missed"
 }
 ```
 
-Kafka key: `scheduleEntryId`.
+В текущей конфигурации события расписания публикуются сервисом `schedule-service`. Реализованные подписчики отсутствуют.
 
-## 7. События notification-service
+## 7. События уведомлений
 
-### ReminderSent
+**Предполагаемый издатель:** `notification-service`.
 
-**Назначение:** уведомление успешно передано провайдеру доставки.
+**Топик:** `notification.events`.
 
-- Topic: `notification.events`
-- Publisher: `notification-service`
-- Subscribers: на текущем этапе не определены.
+События данного раздела сохранены в проектной документации как контракты будущего сервиса уведомлений. Сам `notification-service` в текущей реализации не развёрнут, поэтому эти события фактически не публикуются.
 
-Payload:
+### 7.1. ReminderSent
 
-```json
-{
-  "notificationId": 501,
-  "scheduleEntryId": 401,
-  "patientId": 101,
-  "result": "success"
-}
-```
+Событие описывает успешную отправку напоминания пациенту.
 
-Kafka key: `notificationId`.
-
-### ReminderDeliveryFailed
-
-**Назначение:** доставка уведомления завершилась окончательной ошибкой после исчерпания допустимых повторных попыток.
-
-- Topic: `notification.events`
-- Publisher: `notification-service`
-- Subscribers: на текущем этапе не определены.
-
-Payload:
+Пример полезной нагрузки:
 
 ```json
 {
-  "notificationId": 501,
-  "scheduleEntryId": 401,
+  "notificationId": 701,
+  "scheduleEntryId": 501,
   "patientId": 101,
-  "result": "permanent_failure"
+  "result": "sent"
 }
 ```
 
-Kafka key: `notificationId`.
+### 7.2. ReminderDeliveryFailed
+
+Событие описывает неудачную попытку доставки напоминания.
+
+Пример полезной нагрузки:
+
+```json
+{
+  "notificationId": 702,
+  "scheduleEntryId": 501,
+  "patientId": 101,
+  "result": "failed"
+}
+```
 
 ## 8. Надёжность и обработка событий
 
-Для взаимодействия через Kafka предусматриваются следующие правила:
+В текущей реализации используются следующие механизмы:
 
-1. **Идемпотентность.** Каждый потребитель сохраняет обработанные `eventId`. Повторная доставка одного события не должна повторно изменять данные или создавать дубликаты.
+1. **Идемпотентность обработки.** `schedule-service` сохраняет идентификаторы обработанных событий. Повторная обработка события с тем же `eventId` не должна приводить к повторному изменению данных.
 
-2. **Повторная доставка.** При временной ошибке обработки сообщение может быть обработано повторно. Повторные попытки должны быть ограничены.
+2. **Transactional Outbox.** В `prescription-service` и `schedule-service` события сохраняются в собственных базах данных вместе с бизнес-изменениями. Отдельный механизм отправки передаёт сохранённые события брокеру.
 
-3. **Порядок сообщений.** В качестве Kafka key используется идентификатор основной сущности события. Это помогает сохранять порядок событий одной сущности в пределах раздела топика.
+3. **Подтверждение обработки.** После получения и обработки сообщения подписчик подтверждает его обработку брокеру.
 
-4. **Transactional Outbox.** Для публикации событий сервис сначала сохраняет изменение данных и событие в собственной базе данных в одной транзакции. Отдельный процесс передаёт событие в Kafka.
+4. **Корреляция событий.** Поле `correlationId` позволяет связать события, относящиеся к одному бизнес-сценарию.
 
-5. **Dead Letter Queue.** Сообщения, которые не удалось обработать после допустимого количества повторов, могут направляться в отдельную очередь для последующего анализа.
+5. **Компенсация Saga.** Если `schedule-service` не может обработать событие `PrescriptionCreated`, он инициирует отмену назначения через API `prescription-service`. После отмены публикуется `PrescriptionCancelled`, которое обрабатывается `schedule-service`.
 
-6. **Версионирование.** Изменение структуры события сопровождается увеличением `schemaVersion`. Изменения не должны неожиданно нарушать работу существующих подписчиков.
+6. **Версионирование.** Поле `schemaVersion` позволяет определять версию структуры события.
 
-7. **Минимизация данных.** События не содержат пароли, токены, контактные данные и другие лишние персональные сведения.
+### 8.1. Ограничения mock broker
 
-## 9. Формальные JSON Schema
+Используемый брокер предназначен для демонстрации асинхронного взаимодействия между микросервисами.
 
-Ниже приведена единая JSON Schema (Draft 2020-12) для конвертов всех 16 событий и их `payload`.
-Для каждого события зафиксированы `eventType`, обязательные метаданные и структура полезной нагрузки.
+Он хранит сообщения в оперативной памяти и не обеспечивает сохранение истории сообщений после перезапуска контейнера.
 
-Схемы payload составлены по JSON-примерам, уже приведённым в этом документе. Типы идентификаторов приведены к согласованному формату `integer/int64`; даты и временные метки используют форматы `date` и `date-time`. Новые бизнес-поля не добавлены.
+В текущей реализации не используются механизмы Apache Kafka, включая постоянное хранение сообщений, репликацию, Kafka-партиции и consumer groups.
 
-`correlationId` — техническая метаинформация сообщения Kafka. Он не является полем бизнес-сущности и не требует изменения базы данных сервиса.
+Полноценная Dead Letter Queue (DLQ) и гарантированное восстановление истории сообщений также не реализованы.
+
+## 9. JSON Schema событий
+
+Для проверки структуры событий используется JSON Schema Draft 2020-12.
+
+Все события имеют единый конверт (envelope), содержащий идентификаторы события и бизнес-сценария, тип события, версию схемы, время возникновения и полезную нагрузку.
+
+### 9.1. Общая схема
 
 ```json
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:medication-reminder:kafka-events:v1",
-  "title": "Kafka event envelopes",
-  "oneOf": [
-    {
-      "$ref": "#/$defs/PatientRegisteredEvent"
+  "title": "DomainEvent",
+  "type": "object",
+  "properties": {
+    "eventId": {
+      "type": "string",
+      "format": "uuid"
     },
-    {
-      "$ref": "#/$defs/PatientUpdatedEvent"
+    "correlationId": {
+      "type": "string",
+      "format": "uuid"
     },
-    {
-      "$ref": "#/$defs/DoctorRegisteredEvent"
+    "eventType": {
+      "type": "string"
     },
-    {
-      "$ref": "#/$defs/MedicineCreatedEvent"
+    "schemaVersion": {
+      "type": "integer",
+      "minimum": 1
     },
-    {
-      "$ref": "#/$defs/MedicineUpdatedEvent"
+    "occurredAt": {
+      "type": "string",
+      "format": "date-time"
     },
-    {
-      "$ref": "#/$defs/MedicineDeactivatedEvent"
-    },
-    {
-      "$ref": "#/$defs/PrescriptionCreatedEvent"
-    },
-    {
-      "$ref": "#/$defs/PrescriptionUpdatedEvent"
-    },
-    {
-      "$ref": "#/$defs/PrescriptionCancelledEvent"
-    },
-    {
-      "$ref": "#/$defs/ScheduleGeneratedEvent"
-    },
-    {
-      "$ref": "#/$defs/ScheduleUpdatedEvent"
-    },
-    {
-      "$ref": "#/$defs/ScheduleCancelledEvent"
-    },
-    {
-      "$ref": "#/$defs/MedicationTakenEvent"
-    },
-    {
-      "$ref": "#/$defs/MedicationMissedEvent"
-    },
-    {
-      "$ref": "#/$defs/ReminderSentEvent"
-    },
-    {
-      "$ref": "#/$defs/ReminderDeliveryFailedEvent"
+    "payload": {
+      "type": "object"
     }
+  },
+  "required": [
+    "eventId",
+    "correlationId",
+    "eventType",
+    "schemaVersion",
+    "occurredAt",
+    "payload"
+  ],
+  "additionalProperties": false
+}
+```
+
+### 9.2. Полные схемы событий
+
+```json
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "MedicationManagementEvents",
+  "oneOf": [
+    { "$ref": "#/$defs/PatientRegistered" },
+    { "$ref": "#/$defs/PatientUpdated" },
+    { "$ref": "#/$defs/DoctorRegistered" },
+    { "$ref": "#/$defs/MedicineCreated" },
+    { "$ref": "#/$defs/MedicineUpdated" },
+    { "$ref": "#/$defs/MedicineDeactivated" },
+    { "$ref": "#/$defs/PrescriptionCreated" },
+    { "$ref": "#/$defs/PrescriptionUpdated" },
+    { "$ref": "#/$defs/PrescriptionCancelled" },
+    { "$ref": "#/$defs/ScheduleGenerated" },
+    { "$ref": "#/$defs/ScheduleUpdated" },
+    { "$ref": "#/$defs/ScheduleCancelled" },
+    { "$ref": "#/$defs/MedicationTaken" },
+    { "$ref": "#/$defs/MedicationMissed" },
+    { "$ref": "#/$defs/ReminderSent" },
+    { "$ref": "#/$defs/ReminderDeliveryFailed" }
   ],
   "$defs": {
-    "PatientRegisteredEvent": {
+    "EventMetadata": {
       "type": "object",
       "properties": {
         "eventId": {
@@ -507,9 +494,6 @@ Kafka key: `notificationId`.
           "type": "string",
           "format": "uuid"
         },
-        "eventType": {
-          "const": "PatientRegistered"
-        },
         "schemaVersion": {
           "type": "integer",
           "minimum": 1
@@ -517,543 +501,13 @@ Kafka key: `notificationId`.
         "occurredAt": {
           "type": "string",
           "format": "date-time"
-        },
-        "payload": {
-          "$ref": "#/$defs/PatientRegisteredPayload"
         }
       },
       "required": [
         "eventId",
         "correlationId",
-        "eventType",
         "schemaVersion",
-        "occurredAt",
-        "payload"
-      ]
-    },
-    "PatientUpdatedEvent": {
-      "type": "object",
-      "properties": {
-        "eventId": {
-          "type": "string",
-          "format": "uuid"
-        },
-        "correlationId": {
-          "type": "string",
-          "format": "uuid"
-        },
-        "eventType": {
-          "const": "PatientUpdated"
-        },
-        "schemaVersion": {
-          "type": "integer",
-          "minimum": 1
-        },
-        "occurredAt": {
-          "type": "string",
-          "format": "date-time"
-        },
-        "payload": {
-          "$ref": "#/$defs/PatientUpdatedPayload"
-        }
-      },
-      "required": [
-        "eventId",
-        "correlationId",
-        "eventType",
-        "schemaVersion",
-        "occurredAt",
-        "payload"
-      ]
-    },
-    "DoctorRegisteredEvent": {
-      "type": "object",
-      "properties": {
-        "eventId": {
-          "type": "string",
-          "format": "uuid"
-        },
-        "correlationId": {
-          "type": "string",
-          "format": "uuid"
-        },
-        "eventType": {
-          "const": "DoctorRegistered"
-        },
-        "schemaVersion": {
-          "type": "integer",
-          "minimum": 1
-        },
-        "occurredAt": {
-          "type": "string",
-          "format": "date-time"
-        },
-        "payload": {
-          "$ref": "#/$defs/DoctorRegisteredPayload"
-        }
-      },
-      "required": [
-        "eventId",
-        "correlationId",
-        "eventType",
-        "schemaVersion",
-        "occurredAt",
-        "payload"
-      ]
-    },
-    "MedicineCreatedEvent": {
-      "type": "object",
-      "properties": {
-        "eventId": {
-          "type": "string",
-          "format": "uuid"
-        },
-        "correlationId": {
-          "type": "string",
-          "format": "uuid"
-        },
-        "eventType": {
-          "const": "MedicineCreated"
-        },
-        "schemaVersion": {
-          "type": "integer",
-          "minimum": 1
-        },
-        "occurredAt": {
-          "type": "string",
-          "format": "date-time"
-        },
-        "payload": {
-          "$ref": "#/$defs/MedicineCreatedPayload"
-        }
-      },
-      "required": [
-        "eventId",
-        "correlationId",
-        "eventType",
-        "schemaVersion",
-        "occurredAt",
-        "payload"
-      ]
-    },
-    "MedicineUpdatedEvent": {
-      "type": "object",
-      "properties": {
-        "eventId": {
-          "type": "string",
-          "format": "uuid"
-        },
-        "correlationId": {
-          "type": "string",
-          "format": "uuid"
-        },
-        "eventType": {
-          "const": "MedicineUpdated"
-        },
-        "schemaVersion": {
-          "type": "integer",
-          "minimum": 1
-        },
-        "occurredAt": {
-          "type": "string",
-          "format": "date-time"
-        },
-        "payload": {
-          "$ref": "#/$defs/MedicineUpdatedPayload"
-        }
-      },
-      "required": [
-        "eventId",
-        "correlationId",
-        "eventType",
-        "schemaVersion",
-        "occurredAt",
-        "payload"
-      ]
-    },
-    "MedicineDeactivatedEvent": {
-      "type": "object",
-      "properties": {
-        "eventId": {
-          "type": "string",
-          "format": "uuid"
-        },
-        "correlationId": {
-          "type": "string",
-          "format": "uuid"
-        },
-        "eventType": {
-          "const": "MedicineDeactivated"
-        },
-        "schemaVersion": {
-          "type": "integer",
-          "minimum": 1
-        },
-        "occurredAt": {
-          "type": "string",
-          "format": "date-time"
-        },
-        "payload": {
-          "$ref": "#/$defs/MedicineDeactivatedPayload"
-        }
-      },
-      "required": [
-        "eventId",
-        "correlationId",
-        "eventType",
-        "schemaVersion",
-        "occurredAt",
-        "payload"
-      ]
-    },
-    "PrescriptionCreatedEvent": {
-      "type": "object",
-      "properties": {
-        "eventId": {
-          "type": "string",
-          "format": "uuid"
-        },
-        "correlationId": {
-          "type": "string",
-          "format": "uuid"
-        },
-        "eventType": {
-          "const": "PrescriptionCreated"
-        },
-        "schemaVersion": {
-          "type": "integer",
-          "minimum": 1
-        },
-        "occurredAt": {
-          "type": "string",
-          "format": "date-time"
-        },
-        "payload": {
-          "$ref": "#/$defs/PrescriptionCreatedPayload"
-        }
-      },
-      "required": [
-        "eventId",
-        "correlationId",
-        "eventType",
-        "schemaVersion",
-        "occurredAt",
-        "payload"
-      ]
-    },
-    "PrescriptionUpdatedEvent": {
-      "type": "object",
-      "properties": {
-        "eventId": {
-          "type": "string",
-          "format": "uuid"
-        },
-        "correlationId": {
-          "type": "string",
-          "format": "uuid"
-        },
-        "eventType": {
-          "const": "PrescriptionUpdated"
-        },
-        "schemaVersion": {
-          "type": "integer",
-          "minimum": 1
-        },
-        "occurredAt": {
-          "type": "string",
-          "format": "date-time"
-        },
-        "payload": {
-          "$ref": "#/$defs/PrescriptionUpdatedPayload"
-        }
-      },
-      "required": [
-        "eventId",
-        "correlationId",
-        "eventType",
-        "schemaVersion",
-        "occurredAt",
-        "payload"
-      ]
-    },
-    "PrescriptionCancelledEvent": {
-      "type": "object",
-      "properties": {
-        "eventId": {
-          "type": "string",
-          "format": "uuid"
-        },
-        "correlationId": {
-          "type": "string",
-          "format": "uuid"
-        },
-        "eventType": {
-          "const": "PrescriptionCancelled"
-        },
-        "schemaVersion": {
-          "type": "integer",
-          "minimum": 1
-        },
-        "occurredAt": {
-          "type": "string",
-          "format": "date-time"
-        },
-        "payload": {
-          "$ref": "#/$defs/PrescriptionCancelledPayload"
-        }
-      },
-      "required": [
-        "eventId",
-        "correlationId",
-        "eventType",
-        "schemaVersion",
-        "occurredAt",
-        "payload"
-      ]
-    },
-    "ScheduleGeneratedEvent": {
-      "type": "object",
-      "properties": {
-        "eventId": {
-          "type": "string",
-          "format": "uuid"
-        },
-        "correlationId": {
-          "type": "string",
-          "format": "uuid"
-        },
-        "eventType": {
-          "const": "ScheduleGenerated"
-        },
-        "schemaVersion": {
-          "type": "integer",
-          "minimum": 1
-        },
-        "occurredAt": {
-          "type": "string",
-          "format": "date-time"
-        },
-        "payload": {
-          "$ref": "#/$defs/ScheduleGeneratedPayload"
-        }
-      },
-      "required": [
-        "eventId",
-        "correlationId",
-        "eventType",
-        "schemaVersion",
-        "occurredAt",
-        "payload"
-      ]
-    },
-    "ScheduleUpdatedEvent": {
-      "type": "object",
-      "properties": {
-        "eventId": {
-          "type": "string",
-          "format": "uuid"
-        },
-        "correlationId": {
-          "type": "string",
-          "format": "uuid"
-        },
-        "eventType": {
-          "const": "ScheduleUpdated"
-        },
-        "schemaVersion": {
-          "type": "integer",
-          "minimum": 1
-        },
-        "occurredAt": {
-          "type": "string",
-          "format": "date-time"
-        },
-        "payload": {
-          "$ref": "#/$defs/ScheduleUpdatedPayload"
-        }
-      },
-      "required": [
-        "eventId",
-        "correlationId",
-        "eventType",
-        "schemaVersion",
-        "occurredAt",
-        "payload"
-      ]
-    },
-    "ScheduleCancelledEvent": {
-      "type": "object",
-      "properties": {
-        "eventId": {
-          "type": "string",
-          "format": "uuid"
-        },
-        "correlationId": {
-          "type": "string",
-          "format": "uuid"
-        },
-        "eventType": {
-          "const": "ScheduleCancelled"
-        },
-        "schemaVersion": {
-          "type": "integer",
-          "minimum": 1
-        },
-        "occurredAt": {
-          "type": "string",
-          "format": "date-time"
-        },
-        "payload": {
-          "$ref": "#/$defs/ScheduleCancelledPayload"
-        }
-      },
-      "required": [
-        "eventId",
-        "correlationId",
-        "eventType",
-        "schemaVersion",
-        "occurredAt",
-        "payload"
-      ]
-    },
-    "MedicationTakenEvent": {
-      "type": "object",
-      "properties": {
-        "eventId": {
-          "type": "string",
-          "format": "uuid"
-        },
-        "correlationId": {
-          "type": "string",
-          "format": "uuid"
-        },
-        "eventType": {
-          "const": "MedicationTaken"
-        },
-        "schemaVersion": {
-          "type": "integer",
-          "minimum": 1
-        },
-        "occurredAt": {
-          "type": "string",
-          "format": "date-time"
-        },
-        "payload": {
-          "$ref": "#/$defs/MedicationTakenPayload"
-        }
-      },
-      "required": [
-        "eventId",
-        "correlationId",
-        "eventType",
-        "schemaVersion",
-        "occurredAt",
-        "payload"
-      ]
-    },
-    "MedicationMissedEvent": {
-      "type": "object",
-      "properties": {
-        "eventId": {
-          "type": "string",
-          "format": "uuid"
-        },
-        "correlationId": {
-          "type": "string",
-          "format": "uuid"
-        },
-        "eventType": {
-          "const": "MedicationMissed"
-        },
-        "schemaVersion": {
-          "type": "integer",
-          "minimum": 1
-        },
-        "occurredAt": {
-          "type": "string",
-          "format": "date-time"
-        },
-        "payload": {
-          "$ref": "#/$defs/MedicationMissedPayload"
-        }
-      },
-      "required": [
-        "eventId",
-        "correlationId",
-        "eventType",
-        "schemaVersion",
-        "occurredAt",
-        "payload"
-      ]
-    },
-    "ReminderSentEvent": {
-      "type": "object",
-      "properties": {
-        "eventId": {
-          "type": "string",
-          "format": "uuid"
-        },
-        "correlationId": {
-          "type": "string",
-          "format": "uuid"
-        },
-        "eventType": {
-          "const": "ReminderSent"
-        },
-        "schemaVersion": {
-          "type": "integer",
-          "minimum": 1
-        },
-        "occurredAt": {
-          "type": "string",
-          "format": "date-time"
-        },
-        "payload": {
-          "$ref": "#/$defs/ReminderSentPayload"
-        }
-      },
-      "required": [
-        "eventId",
-        "correlationId",
-        "eventType",
-        "schemaVersion",
-        "occurredAt",
-        "payload"
-      ]
-    },
-    "ReminderDeliveryFailedEvent": {
-      "type": "object",
-      "properties": {
-        "eventId": {
-          "type": "string",
-          "format": "uuid"
-        },
-        "correlationId": {
-          "type": "string",
-          "format": "uuid"
-        },
-        "eventType": {
-          "const": "ReminderDeliveryFailed"
-        },
-        "schemaVersion": {
-          "type": "integer",
-          "minimum": 1
-        },
-        "occurredAt": {
-          "type": "string",
-          "format": "date-time"
-        },
-        "payload": {
-          "$ref": "#/$defs/ReminderDeliveryFailedPayload"
-        }
-      },
-      "required": [
-        "eventId",
-        "correlationId",
-        "eventType",
-        "schemaVersion",
-        "occurredAt",
-        "payload"
+        "occurredAt"
       ]
     },
     "PatientRegisteredPayload": {
@@ -1061,15 +515,13 @@ Kafka key: `notificationId`.
       "properties": {
         "patientId": {
           "type": "integer",
-          "format": "int64",
           "minimum": 1
         },
         "fullName": {
           "type": "string"
         },
         "doctorId": {
-          "type": "integer",
-          "format": "int64",
+          "type": ["integer", "null"],
           "minimum": 1
         }
       },
@@ -1084,15 +536,13 @@ Kafka key: `notificationId`.
       "properties": {
         "patientId": {
           "type": "integer",
-          "format": "int64",
           "minimum": 1
         },
         "fullName": {
           "type": "string"
         },
         "doctorId": {
-          "type": "integer",
-          "format": "int64",
+          "type": ["integer", "null"],
           "minimum": 1
         }
       },
@@ -1107,7 +557,6 @@ Kafka key: `notificationId`.
       "properties": {
         "doctorId": {
           "type": "integer",
-          "format": "int64",
           "minimum": 1
         }
       },
@@ -1120,7 +569,6 @@ Kafka key: `notificationId`.
       "properties": {
         "medicineId": {
           "type": "integer",
-          "format": "int64",
           "minimum": 1
         },
         "name": {
@@ -1157,7 +605,6 @@ Kafka key: `notificationId`.
       "properties": {
         "medicineId": {
           "type": "integer",
-          "format": "int64",
           "minimum": 1
         },
         "name": {
@@ -1194,7 +641,6 @@ Kafka key: `notificationId`.
       "properties": {
         "medicineId": {
           "type": "integer",
-          "format": "int64",
           "minimum": 1
         }
       },
@@ -1207,22 +653,18 @@ Kafka key: `notificationId`.
       "properties": {
         "prescriptionId": {
           "type": "integer",
-          "format": "int64",
           "minimum": 1
         },
         "patientId": {
           "type": "integer",
-          "format": "int64",
           "minimum": 1
         },
         "doctorId": {
           "type": "integer",
-          "format": "int64",
           "minimum": 1
         },
         "medicineId": {
           "type": "integer",
-          "format": "int64",
           "minimum": 1
         },
         "dosage": {
@@ -1240,7 +682,7 @@ Kafka key: `notificationId`.
           "format": "date"
         },
         "instructions": {
-          "type": "string"
+          "type": ["string", "null"]
         },
         "status": {
           "type": "string",
@@ -1269,22 +711,18 @@ Kafka key: `notificationId`.
       "properties": {
         "prescriptionId": {
           "type": "integer",
-          "format": "int64",
           "minimum": 1
         },
         "patientId": {
           "type": "integer",
-          "format": "int64",
           "minimum": 1
         },
         "doctorId": {
           "type": "integer",
-          "format": "int64",
           "minimum": 1
         },
         "medicineId": {
           "type": "integer",
-          "format": "int64",
           "minimum": 1
         },
         "dosage": {
@@ -1302,7 +740,7 @@ Kafka key: `notificationId`.
           "format": "date"
         },
         "instructions": {
-          "type": "string"
+          "type": ["string", "null"]
         },
         "status": {
           "type": "string",
@@ -1331,30 +769,24 @@ Kafka key: `notificationId`.
       "properties": {
         "prescriptionId": {
           "type": "integer",
-          "format": "int64",
           "minimum": 1
         },
         "patientId": {
           "type": "integer",
-          "format": "int64",
           "minimum": 1
         },
         "doctorId": {
           "type": "integer",
-          "format": "int64",
           "minimum": 1
         },
         "medicineId": {
           "type": "integer",
-          "format": "int64",
           "minimum": 1
         },
         "status": {
           "type": "string",
           "enum": [
-            "active",
-            "cancelled",
-            "completed"
+            "cancelled"
           ]
         }
       },
@@ -1371,22 +803,18 @@ Kafka key: `notificationId`.
       "properties": {
         "scheduleEntryId": {
           "type": "integer",
-          "format": "int64",
           "minimum": 1
         },
         "prescriptionId": {
           "type": "integer",
-          "format": "int64",
           "minimum": 1
         },
         "patientId": {
           "type": "integer",
-          "format": "int64",
           "minimum": 1
         },
         "medicineId": {
           "type": "integer",
-          "format": "int64",
           "minimum": 1
         },
         "scheduledAt": {
@@ -1396,10 +824,7 @@ Kafka key: `notificationId`.
         "status": {
           "type": "string",
           "enum": [
-            "scheduled",
-            "taken",
-            "missed",
-            "cancelled"
+            "scheduled"
           ]
         }
       },
@@ -1417,22 +842,18 @@ Kafka key: `notificationId`.
       "properties": {
         "scheduleEntryId": {
           "type": "integer",
-          "format": "int64",
           "minimum": 1
         },
         "prescriptionId": {
           "type": "integer",
-          "format": "int64",
           "minimum": 1
         },
         "patientId": {
           "type": "integer",
-          "format": "int64",
           "minimum": 1
         },
         "medicineId": {
           "type": "integer",
-          "format": "int64",
           "minimum": 1
         },
         "scheduledAt": {
@@ -1442,10 +863,7 @@ Kafka key: `notificationId`.
         "status": {
           "type": "string",
           "enum": [
-            "scheduled",
-            "taken",
-            "missed",
-            "cancelled"
+            "scheduled"
           ]
         }
       },
@@ -1463,22 +881,18 @@ Kafka key: `notificationId`.
       "properties": {
         "scheduleEntryId": {
           "type": "integer",
-          "format": "int64",
           "minimum": 1
         },
         "prescriptionId": {
           "type": "integer",
-          "format": "int64",
           "minimum": 1
         },
         "patientId": {
           "type": "integer",
-          "format": "int64",
           "minimum": 1
         },
         "medicineId": {
           "type": "integer",
-          "format": "int64",
           "minimum": 1
         },
         "scheduledAt": {
@@ -1488,9 +902,6 @@ Kafka key: `notificationId`.
         "status": {
           "type": "string",
           "enum": [
-            "scheduled",
-            "taken",
-            "missed",
             "cancelled"
           ]
         }
@@ -1509,22 +920,18 @@ Kafka key: `notificationId`.
       "properties": {
         "scheduleEntryId": {
           "type": "integer",
-          "format": "int64",
           "minimum": 1
         },
         "prescriptionId": {
           "type": "integer",
-          "format": "int64",
           "minimum": 1
         },
         "patientId": {
           "type": "integer",
-          "format": "int64",
           "minimum": 1
         },
         "medicineId": {
           "type": "integer",
-          "format": "int64",
           "minimum": 1
         },
         "scheduledAt": {
@@ -1538,10 +945,7 @@ Kafka key: `notificationId`.
         "status": {
           "type": "string",
           "enum": [
-            "scheduled",
-            "taken",
-            "missed",
-            "cancelled"
+            "taken"
           ]
         }
       },
@@ -1560,22 +964,18 @@ Kafka key: `notificationId`.
       "properties": {
         "scheduleEntryId": {
           "type": "integer",
-          "format": "int64",
           "minimum": 1
         },
         "prescriptionId": {
           "type": "integer",
-          "format": "int64",
           "minimum": 1
         },
         "patientId": {
           "type": "integer",
-          "format": "int64",
           "minimum": 1
         },
         "medicineId": {
           "type": "integer",
-          "format": "int64",
           "minimum": 1
         },
         "scheduledAt": {
@@ -1585,10 +985,7 @@ Kafka key: `notificationId`.
         "status": {
           "type": "string",
           "enum": [
-            "scheduled",
-            "taken",
-            "missed",
-            "cancelled"
+            "missed"
           ]
         }
       },
@@ -1606,24 +1003,18 @@ Kafka key: `notificationId`.
       "properties": {
         "notificationId": {
           "type": "integer",
-          "format": "int64",
           "minimum": 1
         },
         "scheduleEntryId": {
           "type": "integer",
-          "format": "int64",
           "minimum": 1
         },
         "patientId": {
           "type": "integer",
-          "format": "int64",
           "minimum": 1
         },
         "result": {
-          "type": "string",
-          "enum": [
-            "success"
-          ]
+          "type": "string"
         }
       },
       "required": [
@@ -1638,24 +1029,18 @@ Kafka key: `notificationId`.
       "properties": {
         "notificationId": {
           "type": "integer",
-          "format": "int64",
           "minimum": 1
         },
         "scheduleEntryId": {
           "type": "integer",
-          "format": "int64",
           "minimum": 1
         },
         "patientId": {
           "type": "integer",
-          "format": "int64",
           "minimum": 1
         },
         "result": {
-          "type": "string",
-          "enum": [
-            "permanent_failure"
-          ]
+          "type": "string"
         }
       },
       "required": [
@@ -1664,6 +1049,326 @@ Kafka key: `notificationId`.
         "patientId",
         "result"
       ]
+    },
+    "PatientRegistered": {
+      "allOf": [
+        { "$ref": "#/$defs/EventMetadata" },
+        {
+          "type": "object",
+          "properties": {
+            "eventType": {
+              "const": "PatientRegistered"
+            },
+            "payload": {
+              "$ref": "#/$defs/PatientRegisteredPayload"
+            }
+          },
+          "required": [
+            "eventType",
+            "payload"
+          ]
+        }
+      ]
+    },
+    "PatientUpdated": {
+      "allOf": [
+        { "$ref": "#/$defs/EventMetadata" },
+        {
+          "type": "object",
+          "properties": {
+            "eventType": {
+              "const": "PatientUpdated"
+            },
+            "payload": {
+              "$ref": "#/$defs/PatientUpdatedPayload"
+            }
+          },
+          "required": [
+            "eventType",
+            "payload"
+          ]
+        }
+      ]
+    },
+    "DoctorRegistered": {
+      "allOf": [
+        { "$ref": "#/$defs/EventMetadata" },
+        {
+          "type": "object",
+          "properties": {
+            "eventType": {
+              "const": "DoctorRegistered"
+            },
+            "payload": {
+              "$ref": "#/$defs/DoctorRegisteredPayload"
+            }
+          },
+          "required": [
+            "eventType",
+            "payload"
+          ]
+        }
+      ]
+    },
+    "MedicineCreated": {
+      "allOf": [
+        { "$ref": "#/$defs/EventMetadata" },
+        {
+          "type": "object",
+          "properties": {
+            "eventType": {
+              "const": "MedicineCreated"
+            },
+            "payload": {
+              "$ref": "#/$defs/MedicineCreatedPayload"
+            }
+          },
+          "required": [
+            "eventType",
+            "payload"
+          ]
+        }
+      ]
+    },
+    "MedicineUpdated": {
+      "allOf": [
+        { "$ref": "#/$defs/EventMetadata" },
+        {
+          "type": "object",
+          "properties": {
+            "eventType": {
+              "const": "MedicineUpdated"
+            },
+            "payload": {
+              "$ref": "#/$defs/MedicineUpdatedPayload"
+            }
+          },
+          "required": [
+            "eventType",
+            "payload"
+          ]
+        }
+      ]
+    },
+    "MedicineDeactivated": {
+      "allOf": [
+        { "$ref": "#/$defs/EventMetadata" },
+        {
+          "type": "object",
+          "properties": {
+            "eventType": {
+              "const": "MedicineDeactivated"
+            },
+            "payload": {
+              "$ref": "#/$defs/MedicineDeactivatedPayload"
+            }
+          },
+          "required": [
+            "eventType",
+            "payload"
+          ]
+        }
+      ]
+    },
+    "PrescriptionCreated": {
+      "allOf": [
+        { "$ref": "#/$defs/EventMetadata" },
+        {
+          "type": "object",
+          "properties": {
+            "eventType": {
+              "const": "PrescriptionCreated"
+            },
+            "payload": {
+              "$ref": "#/$defs/PrescriptionCreatedPayload"
+            }
+          },
+          "required": [
+            "eventType",
+            "payload"
+          ]
+        }
+      ]
+    },
+    "PrescriptionUpdated": {
+      "allOf": [
+        { "$ref": "#/$defs/EventMetadata" },
+        {
+          "type": "object",
+          "properties": {
+            "eventType": {
+              "const": "PrescriptionUpdated"
+            },
+            "payload": {
+              "$ref": "#/$defs/PrescriptionUpdatedPayload"
+            }
+          },
+          "required": [
+            "eventType",
+            "payload"
+          ]
+        }
+      ]
+    },
+    "PrescriptionCancelled": {
+      "allOf": [
+        { "$ref": "#/$defs/EventMetadata" },
+        {
+          "type": "object",
+          "properties": {
+            "eventType": {
+              "const": "PrescriptionCancelled"
+            },
+            "payload": {
+              "$ref": "#/$defs/PrescriptionCancelledPayload"
+            }
+          },
+          "required": [
+            "eventType",
+            "payload"
+          ]
+        }
+      ]
+    },
+    "ScheduleGenerated": {
+      "allOf": [
+        { "$ref": "#/$defs/EventMetadata" },
+        {
+          "type": "object",
+          "properties": {
+            "eventType": {
+              "const": "ScheduleGenerated"
+            },
+            "payload": {
+              "$ref": "#/$defs/ScheduleGeneratedPayload"
+            }
+          },
+          "required": [
+            "eventType",
+            "payload"
+          ]
+        }
+      ]
+    },
+    "ScheduleUpdated": {
+      "allOf": [
+        { "$ref": "#/$defs/EventMetadata" },
+        {
+          "type": "object",
+          "properties": {
+            "eventType": {
+              "const": "ScheduleUpdated"
+            },
+            "payload": {
+              "$ref": "#/$defs/ScheduleUpdatedPayload"
+            }
+          },
+          "required": [
+            "eventType",
+            "payload"
+          ]
+        }
+      ]
+    },
+    "ScheduleCancelled": {
+      "allOf": [
+        { "$ref": "#/$defs/EventMetadata" },
+        {
+          "type": "object",
+          "properties": {
+            "eventType": {
+              "const": "ScheduleCancelled"
+            },
+            "payload": {
+              "$ref": "#/$defs/ScheduleCancelledPayload"
+            }
+          },
+          "required": [
+            "eventType",
+            "payload"
+          ]
+        }
+      ]
+    },
+    "MedicationTaken": {
+      "allOf": [
+        { "$ref": "#/$defs/EventMetadata" },
+        {
+          "type": "object",
+          "properties": {
+            "eventType": {
+              "const": "MedicationTaken"
+            },
+            "payload": {
+              "$ref": "#/$defs/MedicationTakenPayload"
+            }
+          },
+          "required": [
+            "eventType",
+            "payload"
+          ]
+        }
+      ]
+    },
+    "MedicationMissed": {
+      "allOf": [
+        { "$ref": "#/$defs/EventMetadata" },
+        {
+          "type": "object",
+          "properties": {
+            "eventType": {
+              "const": "MedicationMissed"
+            },
+            "payload": {
+              "$ref": "#/$defs/MedicationMissedPayload"
+            }
+          },
+          "required": [
+            "eventType",
+            "payload"
+          ]
+        }
+      ]
+    },
+    "ReminderSent": {
+      "allOf": [
+        { "$ref": "#/$defs/EventMetadata" },
+        {
+          "type": "object",
+          "properties": {
+            "eventType": {
+              "const": "ReminderSent"
+            },
+            "payload": {
+              "$ref": "#/$defs/ReminderSentPayload"
+            }
+          },
+          "required": [
+            "eventType",
+            "payload"
+          ]
+        }
+      ]
+    },
+    "ReminderDeliveryFailed": {
+      "allOf": [
+        { "$ref": "#/$defs/EventMetadata" },
+        {
+          "type": "object",
+          "properties": {
+            "eventType": {
+              "const": "ReminderDeliveryFailed"
+            },
+            "payload": {
+              "$ref": "#/$defs/ReminderDeliveryFailedPayload"
+            }
+          },
+          "required": [
+            "eventType",
+            "payload"
+          ]
+        }
+      ]
     }
   }
 }
@@ -1671,23 +1376,34 @@ Kafka key: `notificationId`.
 
 ## 10. Сводная таблица событий
 
-| Событие | Издатель | Подписчики |
-|---|---|---|
-| `PatientRegistered` | patient-service | report-service |
-| `PatientUpdated` | patient-service | report-service |
-| `DoctorRegistered` | patient-service | — |
-| `MedicineCreated` | medicine-service | — |
-| `MedicineUpdated` | medicine-service | — |
-| `MedicineDeactivated` | medicine-service | — |
-| `PrescriptionCreated` | prescription-service | schedule-service, report-service |
-| `PrescriptionUpdated` | prescription-service | schedule-service, report-service |
-| `PrescriptionCancelled` | prescription-service | schedule-service, report-service |
-| `ScheduleGenerated` | schedule-service | notification-service, report-service |
-| `ScheduleUpdated` | schedule-service | notification-service |
-| `ScheduleCancelled` | schedule-service | notification-service, report-service |
-| `MedicationTaken` | schedule-service | report-service |
-| `MedicationMissed` | schedule-service | report-service |
-| `ReminderSent` | notification-service | — |
-| `ReminderDeliveryFailed` | notification-service | — |
+### 10.1. События реализованных сервисов
+
+| Событие | Издатель | Топик | Реализованные подписчики |
+|---|---|---|---|
+| `PatientRegistered` | `patient-service` | `patient.events` | — |
+| `PatientUpdated` | `patient-service` | `patient.events` | — |
+| `MedicineCreated` | `medicine-service` | `medicine.events` | — |
+| `MedicineUpdated` | `medicine-service` | `medicine.events` | — |
+| `MedicineDeactivated` | `medicine-service` | `medicine.events` | — |
+| `PrescriptionCreated` | `prescription-service` | `prescription.events` | `schedule-service` |
+| `PrescriptionUpdated` | `prescription-service` | `prescription.events` | `schedule-service` |
+| `PrescriptionCancelled` | `prescription-service` | `prescription.events` | `schedule-service` |
+| `ScheduleGenerated` | `schedule-service` | `schedule.events` | — |
+| `ScheduleUpdated` | `schedule-service` | `schedule.events` | — |
+| `ScheduleCancelled` | `schedule-service` | `schedule.events` | — |
+| `MedicationTaken` | `schedule-service` | `schedule.events` | — |
+| `MedicationMissed` | `schedule-service` | `schedule.events` | — |
+
+### 10.2. События, описанные в проектных контрактах
+
+| Событие | Предполагаемый издатель | Топик | Статус |
+|---|---|---|---|
+| `DoctorRegistered` | `patient-service` | `patient.events` | Не реализовано |
+| `ReminderSent` | `notification-service` | `notification.events` | Сервис не реализован |
+| `ReminderDeliveryFailed` | `notification-service` | `notification.events` | Сервис не реализован |
+
+`notification-service` и `report-service` не входят в текущую развёрнутую конфигурацию системы.
 
 `report-service` не публикует бизнес-события в текущей архитектуре.
+
+Таким образом, документ описывает как события, используемые реализованными микросервисами, так и сохранённые проектные контракты для функциональности, которая может быть реализована в дальнейшем.

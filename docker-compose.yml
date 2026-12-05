@@ -1,0 +1,162 @@
+
+services:
+  # -------------------------
+  # Databases
+  # -------------------------
+
+  medical-registry-db:
+    image: postgres:16-alpine
+    container_name: medical-registry-db
+    environment:
+      POSTGRES_DB: medical_registry_db
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    volumes:
+      - medical-registry-data:/var/lib/postgresql/data
+      - ./services/patient-service/init.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d medical_registry_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  medicine-db:
+    image: postgres:16-alpine
+    container_name: medicine-db
+    environment:
+      POSTGRES_DB: medicine_db
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    volumes:
+      - medicine-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d medicine_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  prescription-db:
+    image: postgres:16-alpine
+    container_name: prescription-db
+    environment:
+      POSTGRES_DB: prescription_db
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    volumes:
+      - prescription-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d prescription_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  schedule-db:
+    image: postgres:16-alpine
+    container_name: schedule-db
+    environment:
+      POSTGRES_DB: schedule_db
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    volumes:
+      - schedule-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d schedule_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # -------------------------
+  # Event Broker
+  # -------------------------
+
+  event-broker:
+    build: ./infrastructure/event-broker
+    container_name: event-broker
+    restart: unless-stopped
+
+  # -------------------------
+  # Business Services
+  # -------------------------
+
+  patient-service:
+    build: ./services/patient-service
+    container_name: patient-service
+    environment:
+      DATABASE_URL: postgresql://postgres:postgres@medical-registry-db:5432/medical_registry_db
+      BROKER_URL: http://event-broker:5000
+    depends_on:
+      medical-registry-db:
+        condition: service_healthy
+      event-broker:
+        condition: service_started
+    restart: unless-stopped
+
+  medicine-service:
+    build: ./services/medicine-service
+    container_name: medicine-service
+    environment:
+      DATABASE_URL: postgresql://postgres:postgres@medicine-db:5432/medicine_db
+    depends_on:
+      medicine-db:
+        condition: service_healthy
+    restart: unless-stopped
+
+  prescription-service:
+    build: ./services/prescription-service
+    container_name: prescription-service
+    environment:
+      DATABASE_URL: postgresql://postgres:postgres@prescription-db:5432/prescription_db
+      PATIENT_SERVICE_URL: http://patient-service:5000
+      MEDICINE_SERVICE_URL: http://medicine-service:5000
+      BROKER_URL: http://event-broker:5000
+    depends_on:
+      prescription-db:
+        condition: service_healthy
+      patient-service:
+        condition: service_started
+      medicine-service:
+        condition: service_started
+      event-broker:
+        condition: service_started
+    restart: unless-stopped
+
+  schedule-service:
+    build: ./services/schedule-service
+    container_name: schedule-service
+    environment:
+      DATABASE_URL: postgresql://postgres:postgres@schedule-db:5432/schedule_db
+      BROKER_URL: http://event-broker:5000
+    depends_on:
+      schedule-db:
+        condition: service_healthy
+      event-broker:
+        condition: service_started
+    restart: unless-stopped
+
+  # -------------------------
+  # API Gateway
+  # -------------------------
+
+  nginx:
+    image: nginx:alpine
+    container_name: api-gateway
+    ports:
+      - "8080:80"
+    volumes:
+      - ./infrastructure/nginx/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      - patient-service
+      - medicine-service
+      - prescription-service
+      - schedule-service
+    restart: unless-stopped
+
+# -------------------------
+# Persistent volumes
+# -------------------------
+
+volumes:
+  medical-registry-data:
+  medicine-data:
+  prescription-data:
+  schedule-data:

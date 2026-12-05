@@ -197,6 +197,13 @@ components:
           minimum: 0
     MedicineData:
       type: object
+      required:
+        - name
+        - manufacturer
+        - description
+        - dosageForm
+        - activeSubstance
+        - isActive
       properties:
         name:
           type: string

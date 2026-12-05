@@ -1,0 +1,32 @@
+@'
+# Environment variables
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+.venv/
+venv/
+env/
+
+# IDE
+.idea/
+.vscode/
+
+# Logs
+*.log
+
+# OS
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Postman local workspace
+.postman/
+'@ | Set-Content -Path .gitignore -Encoding UTF8
+
+# Empty placeholder collection
+/postman/Medication-Reminder.postman_collection.json

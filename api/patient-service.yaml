@@ -1,26 +1,28 @@
+
 openapi: 3.0.3
 info:
   title: Patient Service API
   description: API для управления пациентами и врачами
   version: 1.0.0
+
 servers:
-- url: http://localhost:8081
+  - url: http://localhost:8081
+
 tags:
-- name: Patients
-  description: Операции с пациентами
-- name: Doctors
-  description: Операции с врачами
-- name: internal
-  description: Операции, предназначенные для межсервисного взаимодействия
+  - name: Patients
+    description: Операции с пациентами
+  - name: Doctors
+    description: Операции с врачами
+
 paths:
   /api/v1/patients:
     post:
       tags:
-      - Patients
+        - Patients
       summary: Зарегистрировать пациента
       operationId: registerPatient
       parameters:
-      - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
         required: true
         content:
@@ -42,18 +44,19 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+
   /api/v1/patients/{patientId}:
     parameters:
-    - name: patientId
-      in: path
-      required: true
-      schema:
-        type: integer
-        format: int64
-        minimum: 1
+      - name: patientId
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
     get:
       tags:
-      - internal
+        - Patients
       summary: Получить сведения о пациенте
       operationId: getPatient
       responses:
@@ -69,9 +72,10 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+
     put:
       tags:
-      - Patients
+        - Patients
       summary: Изменить сведения о пациенте
       operationId: updatePatient
       requestBody:
@@ -95,18 +99,19 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+
   /api/v1/doctors/{doctorId}:
     parameters:
-    - name: doctorId
-      in: path
-      required: true
-      schema:
-        type: integer
-        format: int64
-        minimum: 1
+      - name: doctorId
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
     get:
       tags:
-      - internal
+        - Doctors
       summary: Получить сведения о враче
       operationId: getDoctor
       responses:
@@ -122,36 +127,37 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+
   /api/v1/doctors/{doctorId}/patients:
     parameters:
-    - name: doctorId
-      in: path
-      required: true
-      schema:
-        type: integer
-        format: int64
-        minimum: 1
+      - name: doctorId
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
     get:
       tags:
-      - Doctors
+        - Doctors
       summary: Получить список пациентов врача
       operationId: getDoctorPatients
       parameters:
-      - name: page
-        in: query
-        description: Номер страницы
-        schema:
-          type: integer
-          minimum: 1
-          default: 1
-      - name: size
-        in: query
-        description: Количество записей на странице
-        schema:
-          type: integer
-          minimum: 1
-          maximum: 100
-          default: 20
+        - name: page
+          in: query
+          description: Номер страницы
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: size
+          in: query
+          description: Количество записей на странице
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
       responses:
         '200':
           description: Список пациентов врача
@@ -165,6 +171,7 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '403':
           $ref: '#/components/responses/Forbidden'
+
 components:
   parameters:
     IdempotencyKey:
@@ -174,6 +181,7 @@ components:
       description: Ключ идемпотентности для повторных запросов регистрации
       schema:
         type: string
+
   schemas:
     Contacts:
       type: object
@@ -183,14 +191,16 @@ components:
         email:
           type: string
           format: email
+          nullable: true
+
     Patient:
       type: object
       required:
-      - patientId
-      - fullName
-      - birthDate
-      - contacts
-      - doctorId
+        - patientId
+        - fullName
+        - birthDate
+        - contacts
+        - doctorId
       properties:
         patientId:
           type: integer
@@ -207,13 +217,15 @@ components:
           type: integer
           format: int64
           minimum: 1
+          nullable: true
+
     PatientCreate:
       type: object
       required:
-      - fullName
-      - birthDate
-      - contacts
-      - doctorId
+        - fullName
+        - birthDate
+        - contacts
+        - doctorId
       properties:
         fullName:
           type: string
@@ -226,13 +238,15 @@ components:
           type: integer
           format: int64
           minimum: 1
+          nullable: true
+
     PatientUpdate:
       type: object
       required:
-      - fullName
-      - birthDate
-      - contacts
-      - doctorId
+        - fullName
+        - birthDate
+        - contacts
+        - doctorId
       properties:
         fullName:
           type: string
@@ -245,13 +259,15 @@ components:
           type: integer
           format: int64
           minimum: 1
+          nullable: true
+
     Doctor:
       type: object
       required:
-      - doctorId
-      - fullName
-      - specialization
-      - contacts
+        - doctorId
+        - fullName
+        - specialization
+        - contacts
       properties:
         doctorId:
           type: integer
@@ -263,13 +279,14 @@ components:
           type: string
         contacts:
           $ref: '#/components/schemas/Contacts'
+
     PatientPage:
       type: object
       required:
-      - items
-      - page
-      - size
-      - total
+        - items
+        - page
+        - size
+        - total
       properties:
         items:
           type: array
@@ -281,14 +298,15 @@ components:
           type: integer
         total:
           type: integer
+
     Error:
       type: object
       required:
-      - type
-      - title
-      - status
-      - detail
-      - instance
+        - type
+        - title
+        - status
+        - detail
+        - instance
       properties:
         type:
           type: string
@@ -302,6 +320,7 @@ components:
         instance:
           type: string
           format: uri-reference
+
   responses:
     BadRequest:
       description: Некорректный запрос
@@ -309,34 +328,40 @@ components:
         application/json:
           schema:
             $ref: '#/components/schemas/Error'
+
     NotFound:
       description: Ресурс не найден
       content:
         application/json:
           schema:
             $ref: '#/components/schemas/Error'
+
     Conflict:
       description: Конфликт данных или повторная регистрация
       content:
         application/json:
           schema:
             $ref: '#/components/schemas/Error'
+
     Unauthorized:
       description: Отсутствует действительный токен аутентификации
       content:
         application/json:
           schema:
             $ref: '#/components/schemas/Error'
+
     Forbidden:
       description: Недостаточно прав для выполнения операции
       content:
         application/json:
           schema:
             $ref: '#/components/schemas/Error'
+
   securitySchemes:
     bearerAuth:
       type: http
       scheme: bearer
       bearerFormat: JWT
+
 security:
-- bearerAuth: []
+  - bearerAuth: []

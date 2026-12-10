@@ -1,5 +1,7 @@
 # Система управления приёмом лекарств
 
+[![CI/CD](https://github.com/tsiandreykin/medication-reminder-microservices/actions/workflows/ci-cd.yml/badge.svg)](https://github.com/tsiandreykin/medication-reminder-microservices/actions/workflows/ci-cd.yml)
+
 ## 1. Описание предметной области
 
 ### 1.1. Назначение системы
@@ -554,3 +556,27 @@ http://localhost:8080
 Вместо Apache Kafka для демонстрации асинхронного взаимодействия используется отдельный mock event broker с хранением сообщений в оперативной памяти.
 
 Таким образом, проект представляет собой работающую микросервисную систему управления назначениями лекарств с синхронным и асинхронным взаимодействием, обработкой ошибок и компенсирующими операциями.
+
+
+---
+
+## 13. CI/CD
+
+Для автоматизации тестирования, сборки и публикации Docker-образов используется **GitHub Actions**.
+
+Workflow расположен в `.github/workflows/ci-cd.yml`.
+
+Pipeline запускается автоматически при:
+- отправке изменений (`push`) в ветку `main`;
+- создании или обновлении Pull Request в `main`.
+
+Pipeline включает два этапа:
+
+1. **Unit-тестирование** — запуск тестов четырёх бизнес-микросервисов: `patient-service`, `medicine-service`, `prescription-service` и `schedule-service`.
+2. **Docker-сборка и публикация** — сборка Docker-образов всех четырёх сервисов. При Pull Request выполняется только проверка сборки. При `push` в `main` образы публикуются в GitHub Container Registry (GHCR).
+
+Для публикации используется встроенный секрет GitHub Actions `GITHUB_TOKEN`. Отдельные персональные токены в исходном коде не хранятся.
+
+Подробное описание pipeline, его этапов и проверки результатов приведено в [документации CI/CD](docs/cicd.md).
+
+Проверить выполнение workflow можно во вкладке **Actions** репозитория GitHub.

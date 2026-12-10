@@ -155,7 +155,8 @@ def test_create_patient_without_idempotency_key():
         json=valid_patient_data()
     )
 
-    assert response.status_code == 201
+    assert response.status_code == 400
     assert response.json["status"] == 400
     assert response.json["title"] == "Bad Request"
     assert "Idempotency-Key" in response.json["detail"]
+
